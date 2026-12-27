@@ -1,0 +1,32 @@
+# Public market data CSV export v0.1.0
+
+## Goal
+
+Export keyless tickers, funding rates and hourly candles for Google Sheets from
+Gate.io, KuCoin, Coinbase, Hyperliquid, Kraken, HTX, Binance, Bybit, OKX and Bitget.
+
+## Decisions
+
+- Use the ten typed Siebly REST clients directly from a TypeScript Node CLI.
+  Keep SDK defaults for broker and referral settings. Include no trading or credential paths.
+- Start with BTC perpetual markets. Identify the actual venue instrument in each row.
+  Use separate UTF-8 CSV files for each data type with stable headers, UTC times,
+  explicit units and spreadsheet formula protection. Preserve numeric precision.
+- Make failures visible and keep successful rows. Use a nonzero exit code for incomplete exports.
+- Keep production reads behind explicit live test opt-in. The standing prohibition
+  on production API access prevents running the opted-in suite during this build.
+
+## Acceptance criteria
+
+- The CLI exports all three datasets by default and supports venue selection.
+- An unavailable response cannot invalidate another venue's data. Headers remain
+  consistent even for empty results. Venue text is safe to import as CSV.
+- Publishable MIT package includes compiled CLI, usage, output examples and SDK links.
+
+## Test plan
+
+Exercise all SDKs with intercepted public responses offline, including partial
+failure, malformed data, escaping and formula protection. Run typecheck, lint,
+build and tests. Pack, scan and install in isolation and exercise the binary.
+Provide a gated live suite that exports and verifies all three datasets and reports
+each venue's status.
