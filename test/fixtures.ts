@@ -23,7 +23,7 @@ export function mockAll() {
       data: { symbol: "XBTUSDTM", lastTradePrice: 100, fundingFeeRate: -0.0001 },
     })
     .get("/api/v1/kline/query")
-    .query(true)
+    .query({ symbol: "XBTUSDTM", granularity: "60", from: /^\d{13}$/, to: /^\d{13}$/ })
     .reply(200, { code: "200000", data: [bars[0].map(Number)] });
   const coinbase = nock("https://drb.coinbase.com");
   coinbase
@@ -79,19 +79,19 @@ export function mockAll() {
       tickers: [{ symbol: "PF_XBTUSD", last: 100, fundingRate: -0.0001 }],
     })
     .get("/api/charts/v1/trade/PF_XBTUSD/1h")
-    .query(true)
+    .query({ count: "1" })
     .reply(200, {
       candles: [{ time: start, open: "90", high: "110", low: "80", close: "100", volume: 3 }],
     });
   nock("https://api.hbdm.com")
     .get("/linear-swap-ex/market/detail/merged")
-    .query(true)
+    .query({ contract_code: "BTC-USDT" })
     .reply(200, { status: "ok", tick: { close: 100 } })
     .get("/linear-swap-api/v1/swap_funding_rate")
-    .query(true)
+    .query({ contract_code: "BTC-USDT" })
     .reply(200, { status: "ok", data: { funding_rate: rate } })
     .get("/linear-swap-ex/market/history/kline")
-    .query(true)
+    .query({ contract_code: "BTC-USDT", period: "60min", size: "1" })
     .reply(200, {
       status: "ok",
       data: [{ id: start / 1000, open: 90, high: 110, low: 80, close: 100, vol: 3 }],
@@ -101,36 +101,36 @@ export function mockAll() {
     .query({ symbol: "BTCUSDT" })
     .reply(200, { price: "100" })
     .get("/fapi/v1/premiumIndex")
-    .query(true)
+    .query({ symbol: "BTCUSDT" })
     .reply(200, { lastFundingRate: rate })
     .get("/fapi/v1/klines")
-    .query(true)
+    .query({ symbol: "BTCUSDT", interval: "1h", limit: "1" })
     .reply(200, bars);
   nock("https://api.bybit.com")
     .get("/v5/market/tickers")
-    .query(true)
+    .query({ category: "linear", symbol: "BTCUSDT" })
     .reply(200, {
       retCode: 0,
       result: { list: [{ symbol: "BTCUSDT", lastPrice: "100", fundingRate: rate }] },
     })
     .get("/v5/market/kline")
-    .query(true)
+    .query({ category: "linear", symbol: "BTCUSDT", interval: "60", limit: "1" })
     .reply(200, { retCode: 0, result: { list: bars } });
   nock("https://www.okx.com")
     .get("/api/v5/market/ticker")
-    .query(true)
+    .query({ instId: "BTC-USDT-SWAP" })
     .reply(200, { code: "0", msg: "", data: [{ last: "100" }] })
     .get("/api/v5/public/funding-rate")
-    .query(true)
+    .query({ instId: "BTC-USDT-SWAP" })
     .reply(200, { code: "0", msg: "", data: [{ fundingRate: rate }] })
     .get("/api/v5/market/candles")
-    .query(true)
+    .query({ instId: "BTC-USDT-SWAP", bar: "1H", limit: /^[12]$/ })
     .reply(200, { code: "0", msg: "", data: bars });
   nock("https://api.bitget.com")
     .get("/api/v2/mix/market/ticker")
-    .query(true)
+    .query({ symbol: "BTCUSDT", productType: "USDT-FUTURES" })
     .reply(200, { code: "00000", data: [{ symbol: "BTCUSDT", lastPr: "100", fundingRate: rate }] })
     .get("/api/v2/mix/market/candles")
-    .query(true)
+    .query({ symbol: "BTCUSDT", productType: "USDT-FUTURES", granularity: "1H", limit: "1" })
     .reply(200, { code: "00000", data: bars });
 }
