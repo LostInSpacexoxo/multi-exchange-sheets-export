@@ -62,44 +62,67 @@ the export start time. `open_time_utc` is the start of the candle. Text that
 could start a spreadsheet formula receives a leading apostrophe. Numeric
 fields accept finite decimals, including negative funding rates.
 
-## Reproduce an offline export
+## Live export output
 
-This command uses the built CLI and real SDKs with intercepted fixture
-responses. It blocks unmatched requests. The output below was captured from
-this command and uses synthetic market values.
+The following keyless run on 2026-12-27 wrote 10 ticker rows, 10 funding
+rows and 30 hourly candles to `exports/live`.
 
 ```sh
-node --import tsx --import ./test/offline.ts dist/cli.js --limit 1 --out .scratch/sample
+RUN_LIVE_TESTS=1 npm run test:live
 ```
 
 ```text
-PASS gateio tickers=1 funding=1 candles=1
-PASS kucoin tickers=1 funding=1 candles=1
-PASS coinbase tickers=1 funding=1 candles=1
-PASS hyperliquid tickers=1 funding=1 candles=1
-PASS kraken tickers=1 funding=1 candles=1
-PASS htx tickers=1 funding=1 candles=1
-PASS binance tickers=1 funding=1 candles=1
-PASS bybit tickers=1 funding=1 candles=1
-PASS okx tickers=1 funding=1 candles=1
-PASS bitget tickers=1 funding=1 candles=1
+PASS gateio tickers=1 funding=1 candles=3
+PASS kucoin tickers=1 funding=1 candles=3
+PASS coinbase tickers=1 funding=1 candles=3
+PASS hyperliquid tickers=1 funding=1 candles=3
+PASS kraken tickers=1 funding=1 candles=3
+PASS htx tickers=1 funding=1 candles=3
+PASS binance tickers=1 funding=1 candles=3
+PASS bybit tickers=1 funding=1 candles=3
+PASS okx tickers=1 funding=1 candles=3
+PASS bitget tickers=1 funding=1 candles=3
 ```
 
-First two lines of each file, in ticker, funding and candle order.
+These are the Coinbase rows from the same run, in ticker, funding and candle order.
 
 ```csv
 venue,symbol,requested_at_utc,price_type,price
-gateio,BTC_USDT,2026-12-27T11:18:57.177Z,last,100
+coinbase,BTC_USDC-PERPETUAL,2026-12-27T11:46:08.853Z,last,49840.6
 ```
 
 ```csv
 venue,symbol,requested_at_utc,unit,rate
-gateio,BTC_USDT,2026-12-27T11:18:57.177Z,fraction,-0.0001
+coinbase,BTC_USDC-PERPETUAL,2026-12-27T11:46:08.853Z,fraction,0.0000364
 ```
 
 ```csv
 venue,symbol,interval,open_time_utc,open,high,low,close,volume_native
-gateio,BTC_USDT,1h,2026-01-01T00:00:00.000Z,90,110,80,100,3
+coinbase,BTC_USDC-PERPETUAL,1h,2026-12-27T09:00:00.000Z,49737.4,49906,49636.8,49641.5,1648.0652
+coinbase,BTC_USDC-PERPETUAL,1h,2026-12-27T10:00:00.000Z,49654,49844.3,49542.3,49761.1,1296.4781
+coinbase,BTC_USDC-PERPETUAL,1h,2026-12-27T11:00:00.000Z,49761.1,49893.9,49700,49840.6,894.2337
+```
+
+### How Coinbase candles are calculated
+
+The public chart request returned JSON-RPC error `-32601` (method not found).
+The CLI uses `coinbase-api`'s `CBAdvancedTradeGlobalClient.getLastTradesByInstrument`
+to read public trades for the same perpetual as the ticker and funding rate.
+It follows trade sequence numbers across pages, groups trades by UTC hour
+and sums their BTC amounts for volume. Missing pages or sequence gaps cause
+the candle export for Coinbase to fail while preserving the other datasets.
+
+Public trades covered about 24 hours during verification. Coinbase exports
+up to the current hour and 23 previous hours, even with a larger `--limit`.
+Busy periods require more requests. Use a smaller limit for a faster export.
+
+## Reproduce an offline export
+
+After building, run the following command to exercise the SDKs with synthetic
+market values. The test fixtures block unmatched requests.
+
+```sh
+node --import tsx --import ./test/offline.ts dist/cli.js --limit 1 --out .scratch/sample
 ```
 
 ## SDKs and markets
