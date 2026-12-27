@@ -76,3 +76,13 @@ export async function exportCsv({ venues, limit, dir }: Options) {
     candles: candles.length,
   }));
 }
+
+export function report(results: Awaited<ReturnType<typeof exportCsv>>): boolean {
+  let complete = true;
+  for (const { venue, tickers, funding, candles } of results) {
+    const status = tickers && funding && candles ? "PASS" : "FAIL";
+    console.log(`${status} ${venue} tickers=${tickers} funding=${funding} candles=${candles}`);
+    if (status === "FAIL") complete = false;
+  }
+  return complete;
+}
