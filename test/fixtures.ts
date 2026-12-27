@@ -14,6 +14,22 @@ export function mockGate() {
     .reply(200, [{ t: start / 1000, o: "90", h: "110", l: "80", c: "100", v: 3 }]);
 }
 
+export function mockCoinbaseTicker() {
+  const coinbase = nock("https://drb.coinbase.com");
+  coinbase
+    .post(
+      "/api/v2",
+      (body) =>
+        body.method === "public/ticker" && body.params.instrument_name === "BTC_USDC-PERPETUAL",
+    )
+    .reply(200, { jsonrpc: "2.0", id: 1, result: { last_price: 100, current_funding: -0.0001 } });
+  return coinbase;
+}
+
+export function trade(trade_seq: number, timestamp: number, price: number, amount: number) {
+  return { instrument_name: "BTC_USDC-PERPETUAL", trade_seq, timestamp, price, amount };
+}
+
 export function mockAll() {
   mockGate();
   nock("https://api-futures.kucoin.com")
@@ -25,32 +41,29 @@ export function mockAll() {
     .get("/api/v1/kline/query")
     .query({ symbol: "XBTUSDTM", granularity: "60", from: /^\d{13}$/, to: /^\d{13}$/ })
     .reply(200, { code: "200000", data: [bars[0].map(Number)] });
-  const coinbase = nock("https://drb.coinbase.com");
-  coinbase
+  mockCoinbaseTicker()
     .post(
       "/api/v2",
       (body) =>
-        body.method === "public/ticker" && body.params.instrument_name === "BTC_USDC-PERPETUAL",
+        body.method === "public/get_last_trades_by_instrument" &&
+        body.params.instrument_name === "BTC_USDC-PERPETUAL",
     )
-    .reply(200, { jsonrpc: "2.0", id: 1, result: { last_price: 100, current_funding: -0.0001 } });
-  coinbase
-    .post(
-      "/api/v2",
-      (body) =>
-        body.method === "public/get_tradingview_chart_data" && body.params.resolution === "60",
-    )
-    .reply(200, {
-      jsonrpc: "2.0",
-      id: 2,
-      result: {
-        ticks: [start],
-        open: [90],
-        high: [110],
-        low: [80],
-        close: [100],
-        volume: [3],
-        status: "ok",
-      },
+    .reply(200, (_uri, body) => {
+      const { id, params } = body as { id: number; params: { start_timestamp: number } };
+      const time = params.start_timestamp;
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          has_more: false,
+          trades: [
+            trade(1, time, 90, 1),
+            trade(2, time, 110, 0.5),
+            trade(3, time, 80, 0.5),
+            trade(4, time, 100, 1),
+          ],
+        },
+      };
     });
   const hyper = nock("https://api.hyperliquid.xyz");
   const meta = {

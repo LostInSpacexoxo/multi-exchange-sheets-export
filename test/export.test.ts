@@ -4,7 +4,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import nock from "nock";
 import { exportCsv } from "../src/export.js";
 import { venues } from "../src/venues.js";
-import { mockAll, mockGate, start } from "./fixtures.js";
+import { mockAll, mockCoinbaseTicker, mockGate, start, trade } from "./fixtures.js";
 
 let dir: string;
 beforeEach(async () => {
@@ -21,7 +21,8 @@ async function lines(name: string) {
   return (await readFile(`${dir}/${name}.csv`, "utf8")).trimEnd().split("\r\n");
 }
 
-test("all ten SDKs export matching rows through their public HTTP transports", async () => {
+test("all ten SDKs export matching rows through their public HTTP transports", async (t) => {
+  t.mock.method(Date, "now", () => start + 30000);
   mockAll();
   const results = await exportCsv({ dir, venues, limit: 1 });
   assert.deepEqual(nock.pendingMocks(), []);
@@ -89,3 +90,86 @@ test("a failed venue leaves three importable headers and zero row counts", async
     assert.match(records[0], /^venue,symbol,/);
   }
 });
+
+test("Coinbase uses perpetual trades across pages and UTC hours when chart RPC is unavailable", async (t) => {
+  const hour = 3600000;
+  const now = start + hour + 60000;
+  t.mock.method(Date, "now", () => now);
+  const scope = mockCoinbaseTicker();
+  let chartCalls = 0;
+  scope
+    .post("/api/v2", (b) => b.method === "public/get_tradingview_chart_data")
+    .optionally()
+    .reply(400, () => {
+      chartCalls++;
+      return { jsonrpc: "2.0", id: 2, error: { code: -32601, message: "Method not found" } };
+    });
+  const common = {
+    instrument_name: "BTC_USDC-PERPETUAL",
+    sorting: "asc",
+    count: 1000,
+    end_timestamp: now,
+  };
+  const page = (
+    params: object,
+    id: number,
+    trades: ReturnType<typeof trade>[],
+    has_more: boolean,
+  ) => {
+    scope
+      .post("/api/v2", {
+        jsonrpc: "2.0",
+        id,
+        method: "public/get_last_trades_by_instrument",
+        params: { ...common, ...params },
+      })
+      .reply(200, { jsonrpc: "2.0", id, result: { has_more, trades } });
+  };
+  page(
+    { start_timestamp: start },
+    2,
+    [trade(40, start, 97, 0.1), trade(41, start + hour - 1, 102, 0.2)],
+    true,
+  );
+  page(
+    { start_seq: 42 },
+    3,
+    [
+      trade(42, start + hour - 1, 91, 0.3),
+      trade(43, start + hour, 99, 1),
+      trade(44, now, 103, 0.0001),
+    ],
+    false,
+  );
+  const results = await exportCsv({ dir, venues: ["coinbase"], limit: 2 });
+  assert.deepEqual(results, [{ venue: "coinbase", tickers: 1, funding: 1, candles: 2 }]);
+  assert.deepEqual((await lines("candles")).slice(1), [
+    "coinbase,BTC_USDC-PERPETUAL,1h,2026-01-01T00:00:00.000Z,97,102,91,91,0.6",
+    "coinbase,BTC_USDC-PERPETUAL,1h,2026-01-01T01:00:00.000Z,99,103,99,103,1.0001",
+  ]);
+  assert.equal(chartCalls, 0);
+  scope.done();
+});
+
+for (const [failure, trades] of [
+  ["a repeated sequence", [trade(1, start, 100, 1)]],
+  ["an empty continuation page", []],
+] as const) {
+  test(`Coinbase discards partial candles on ${failure}`, async (t) => {
+    t.mock.method(Date, "now", () => start + 23 * 3600000 + 1000);
+    const page = { has_more: true, trades: [trade(1, start, 100, 1)] };
+    const scope = mockCoinbaseTicker()
+      .post(
+        "/api/v2",
+        (body) =>
+          body.method === "public/get_last_trades_by_instrument" &&
+          body.params.start_timestamp === start,
+      )
+      .reply(200, { jsonrpc: "2.0", id: 2, result: page })
+      .post("/api/v2", (body) => body.params.start_seq === 2)
+      .reply(200, { jsonrpc: "2.0", id: 3, result: { has_more: false, trades } });
+    const results = await exportCsv({ dir, venues: ["coinbase"], limit: 100 });
+    assert.deepEqual(results, [{ venue: "coinbase", tickers: 1, funding: 1, candles: 0 }]);
+    scope.done();
+  });
+}

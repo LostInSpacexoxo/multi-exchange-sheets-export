@@ -32,6 +32,74 @@ interface Window {
   to: number;
 }
 
+// The public chart RPC returns -32601. Aggregate the same perpetual's trades
+// in sequence order so page boundaries never split or double-count a timestamp.
+async function coinbaseCandles(
+  client: Coinbase,
+  symbol: string,
+  { limit, to }: Window,
+): Promise<Bar[]> {
+  const hour = 3600000;
+  // Public trade history spans about a day. Avoid a truncated oldest hour.
+  const start = (Math.floor(to / hour) - Math.min(limit, 24) + 1) * hour;
+  const bars = new Map<
+    number,
+    { open: number; high: number; low: number; close: number; satoshis: number }
+  >();
+  let next: number | undefined;
+  for (;;) {
+    const page = await client.getLastTradesByInstrument({
+      instrument_name: symbol,
+      sorting: "asc",
+      count: 1000,
+      end_timestamp: to,
+      ...(next === undefined ? { start_timestamp: start } : { start_seq: next }),
+    });
+    if (typeof page.has_more !== "boolean" || !page.trades.length) {
+      throw new Error("Incomplete Coinbase trade history");
+    }
+    for (const trade of page.trades) {
+      const { price, amount, timestamp, trade_seq } = trade;
+      if (
+        trade.instrument_name !== symbol ||
+        !Number.isSafeInteger(trade_seq) ||
+        (next !== undefined && trade_seq !== next) ||
+        !Number.isSafeInteger(timestamp) ||
+        timestamp < start ||
+        timestamp > to ||
+        !Number.isFinite(price) ||
+        !Number.isFinite(amount)
+      ) {
+        throw new Error("Invalid Coinbase trade sequence");
+      }
+      next = trade_seq + 1;
+      const time = Math.floor(timestamp / hour) * hour;
+      const bar = bars.get(time) ?? {
+        open: price,
+        high: price,
+        low: price,
+        close: price,
+        satoshis: 0,
+      };
+      bar.high = Math.max(bar.high, price);
+      bar.low = Math.min(bar.low, price);
+      bar.close = price;
+      // Sum BTC amounts in satoshis to avoid floating-point accumulation.
+      bar.satoshis += Math.round(amount * 1e8);
+      bars.set(time, bar);
+    }
+    if (!page.has_more) break;
+  }
+  return Array.from(bars, ([time, bar]) => [
+    time,
+    bar.open,
+    bar.high,
+    bar.low,
+    bar.close,
+    bar.satoshis / 1e8,
+  ]);
+}
+
 const readers = {
   gateio({ limit }): Market {
     const client = new Gate({}, network);
@@ -59,31 +127,15 @@ const readers = {
       candles: client.getKlines({ symbol, granularity: 60, from, to }).then((r) => r.data.map(bar)),
     };
   },
-  coinbase({ from, to }): Market {
+  coinbase(window): Market {
     const client = new Coinbase({}, network);
-    const instrument_name = "BTC_USDC-PERPETUAL";
-    const ticker = client.getTicker({ instrument_name });
+    const symbol = "BTC_USDC-PERPETUAL";
+    const ticker = client.getTicker({ instrument_name: symbol });
     return {
-      symbol: instrument_name,
+      symbol,
       ticker: ticker.then((t) => t.last_price),
       funding: ticker.then((t) => t.current_funding),
-      candles: client
-        .getTradingviewChartData({
-          instrument_name,
-          resolution: "60",
-          start_timestamp: from,
-          end_timestamp: to,
-        })
-        .then((r) =>
-          (r.ticks ?? []).map((t, i) => [
-            t,
-            r.open?.[i],
-            r.high?.[i],
-            r.low?.[i],
-            r.close?.[i],
-            r.volume?.[i],
-          ]),
-        ),
+      candles: coinbaseCandles(client, symbol, window),
     };
   },
   hyperliquid({ from, to }): Market {
