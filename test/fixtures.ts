@@ -1,0 +1,136 @@
+import nock from "nock";
+
+export const start = Date.UTC(2026, 0, 1);
+const bars = [[start, "90", "110", "80", "100", "3", "300"]];
+const rate = "-0.0001";
+
+export function mockGate() {
+  nock("https://api.gateio.ws/api/v4/futures/usdt")
+    .get("/tickers")
+    .query({ contract: "BTC_USDT" })
+    .reply(200, [{ contract: "BTC_USDT", last: "100", funding_rate: rate }])
+    .get("/candlesticks")
+    .query({ contract: "BTC_USDT", interval: "1h", limit: "1" })
+    .reply(200, [{ t: start / 1000, o: "90", h: "110", l: "80", c: "100", v: 3 }]);
+}
+
+export function mockAll() {
+  mockGate();
+  nock("https://api-futures.kucoin.com")
+    .get("/api/v1/contracts/XBTUSDTM")
+    .reply(200, {
+      code: "200000",
+      data: { symbol: "XBTUSDTM", lastTradePrice: 100, fundingFeeRate: -0.0001 },
+    })
+    .get("/api/v1/kline/query")
+    .query(true)
+    .reply(200, { code: "200000", data: [bars[0].map(Number)] });
+  const coinbase = nock("https://drb.coinbase.com");
+  coinbase
+    .post(
+      "/api/v2",
+      (body) =>
+        body.method === "public/ticker" && body.params.instrument_name === "BTC_USDC-PERPETUAL",
+    )
+    .reply(200, { jsonrpc: "2.0", id: 1, result: { last_price: 100, current_funding: -0.0001 } });
+  coinbase
+    .post(
+      "/api/v2",
+      (body) =>
+        body.method === "public/get_tradingview_chart_data" && body.params.resolution === "60",
+    )
+    .reply(200, {
+      jsonrpc: "2.0",
+      id: 2,
+      result: {
+        ticks: [start],
+        open: [90],
+        high: [110],
+        low: [80],
+        close: [100],
+        volume: [3],
+        status: "ok",
+      },
+    });
+  const hyper = nock("https://api.hyperliquid.xyz");
+  const meta = {
+    universe: [
+      { name: "ETH", szDecimals: 4 },
+      { name: "BTC", szDecimals: 5 },
+    ],
+  };
+  hyper
+    .post("/info", { type: "metaAndAssetCtxs" })
+    .reply(200, [meta, [{}, { markPx: "100", funding: rate }]]);
+  hyper.post("/info", { type: "allPerpMetas" }).reply(200, [meta]);
+  hyper.post("/info", { type: "spotMeta" }).reply(200, { universe: [], tokens: [] });
+  hyper.post("/info", { type: "perpDexs" }).reply(200, [null]);
+  hyper
+    .post(
+      "/info",
+      (body) =>
+        body.type === "candleSnapshot" && body.req.coin === "BTC" && body.req.interval === "1h",
+    )
+    .reply(200, [{ t: start, o: "90", h: "110", l: "80", c: "100", v: "3" }]);
+  nock("https://futures.kraken.com")
+    .get("/derivatives/api/v3/tickers")
+    .reply(200, {
+      result: "success",
+      tickers: [{ symbol: "PF_XBTUSD", last: 100, fundingRate: -0.0001 }],
+    })
+    .get("/api/charts/v1/trade/PF_XBTUSD/1h")
+    .query(true)
+    .reply(200, {
+      candles: [{ time: start, open: "90", high: "110", low: "80", close: "100", volume: 3 }],
+    });
+  nock("https://api.hbdm.com")
+    .get("/linear-swap-ex/market/detail/merged")
+    .query(true)
+    .reply(200, { status: "ok", tick: { close: 100 } })
+    .get("/linear-swap-api/v1/swap_funding_rate")
+    .query(true)
+    .reply(200, { status: "ok", data: { funding_rate: rate } })
+    .get("/linear-swap-ex/market/history/kline")
+    .query(true)
+    .reply(200, {
+      status: "ok",
+      data: [{ id: start / 1000, open: 90, high: 110, low: 80, close: 100, vol: 3 }],
+    });
+  nock("https://fapi.binance.com")
+    .get("/fapi/v2/ticker/price")
+    .query({ symbol: "BTCUSDT" })
+    .reply(200, { price: "100" })
+    .get("/fapi/v1/premiumIndex")
+    .query(true)
+    .reply(200, { lastFundingRate: rate })
+    .get("/fapi/v1/klines")
+    .query(true)
+    .reply(200, bars);
+  nock("https://api.bybit.com")
+    .get("/v5/market/tickers")
+    .query(true)
+    .reply(200, {
+      retCode: 0,
+      result: { list: [{ symbol: "BTCUSDT", lastPrice: "100", fundingRate: rate }] },
+    })
+    .get("/v5/market/kline")
+    .query(true)
+    .reply(200, { retCode: 0, result: { list: bars } });
+  nock("https://www.okx.com")
+    .get("/api/v5/market/ticker")
+    .query(true)
+    .reply(200, { code: "0", msg: "", data: [{ last: "100" }] })
+    .get("/api/v5/public/funding-rate")
+    .query(true)
+    .reply(200, { code: "0", msg: "", data: [{ fundingRate: rate }] })
+    .get("/api/v5/market/candles")
+    .query(true)
+    .reply(200, { code: "0", msg: "", data: bars });
+  nock("https://api.bitget.com")
+    .get("/api/v2/mix/market/ticker")
+    .query(true)
+    .reply(200, { code: "00000", data: [{ symbol: "BTCUSDT", lastPr: "100", fundingRate: rate }] })
+    .get("/api/v2/mix/market/candles")
+    .query(true)
+    .reply(200, { code: "00000", data: bars });
+}
