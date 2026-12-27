@@ -31,3 +31,18 @@ failure, malformed data, escaping and formula protection. Run typecheck, lint,
 build and tests. Pack, scan and install in isolation and exercise the binary.
 Provide a gated live suite that exports and verifies all three datasets and reports
 each venue's status.
+
+## Coinbase public candle correction
+
+The public chart request returned HTTP 400 with JSON-RPC code `-32601`.
+Build hourly OHLCV for the same `BTC_USDC-PERPETUAL` instrument from
+`CBAdvancedTradeGlobalClient.getLastTradesByInstrument`. Request ascending pages
+by sequence to retain trades sharing a millisecond. Use UTC hour boundaries and
+sum trade amounts. The public history observed during verification covers about
+24 hours, so request at most the current hour and 23 previous hours. Do not
+substitute spot prices, invent empty bars or publish an incomplete page sequence.
+
+Verify pagination, hour boundaries, volume, the unavailable chart method and
+partial failure with intercepted SDK responses. Run the offline checks and
+package verification, then verify all ten venues with the authorized keyless
+live test. Record the observed output in the README.
