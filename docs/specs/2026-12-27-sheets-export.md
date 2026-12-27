@@ -13,12 +13,13 @@ Gate.io, KuCoin, Coinbase, Hyperliquid, Kraken, HTX, Binance, Bybit, OKX and Bit
   Use separate UTF-8 CSV files for each data type with stable headers, UTC times,
   explicit units and spreadsheet formula protection. Preserve numeric precision.
 - Make failures visible and keep successful rows. Use a nonzero exit code for incomplete exports.
-- Keep production reads behind explicit live test opt-in. The standing prohibition
-  on production API access prevents running the opted-in suite during this build.
+- Running the CLI requests public data. The live test requires explicit opt-in
+  with `RUN_LIVE_TESTS=1`. Offline tests intercept each SDK's requests.
 
 ## Acceptance criteria
 
-- The CLI exports all three datasets by default and supports venue selection.
+- The CLI exports all three datasets by default and supports venue selection,
+  an output directory and a limit of 1–100 hourly candles per venue (default 24).
 - An unavailable response cannot invalidate another venue's data. Headers remain
   consistent even for empty results. Venue text is safe to import as CSV.
 - Publishable MIT package includes compiled CLI, usage, output examples and SDK links.
